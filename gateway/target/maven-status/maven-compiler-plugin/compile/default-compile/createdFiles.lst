@@ -1,0 +1,6 @@
+com\eventledger\gateway\domain\EventRequest.class
+com\eventledger\gateway\domain\ErrorResponse.class
+com\eventledger\gateway\domain\Event.class
+com\eventledger\gateway\GatewayApplication.class
+com\eventledger\gateway\domain\EventRepository.class
+com\eventledger\gateway\service\AccountServiceClient.class
