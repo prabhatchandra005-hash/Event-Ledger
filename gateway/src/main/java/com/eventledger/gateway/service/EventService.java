@@ -35,15 +35,22 @@ public class EventService {
                 return existingEvent.get();
             }
 
-            Event event = new Event(
-                request.getEventId(),
-                request.getAccountId(),
-                request.getType(),
-                BigDecimal.valueOf(request.getAmount()),
-                request.getCurrency(),
-                Instant.parse(request.getEventTimestamp()),
-                objectMapper.writeValueAsString(request.getMetadata())
-            );
+            Event event;
+            try {
+                String metadataJson = objectMapper.writeValueAsString(request.getMetadata());
+                event = new Event(
+                    request.getEventId(),
+                    request.getAccountId(),
+                    request.getType(),
+                    BigDecimal.valueOf(request.getAmount()),
+                    request.getCurrency(),
+                    Instant.parse(request.getEventTimestamp()),
+                    metadataJson
+                );
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                logger.error("Failed to serialize metadata for event {}: {}", request.getEventId(), e.getMessage());
+                throw new IllegalArgumentException("Invalid metadata", e);
+            }
 
             Event savedEvent = eventRepository.save(event);
             logger.info("Event stored locally: {}", request.getEventId());
