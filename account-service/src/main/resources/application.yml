@@ -6,6 +6,7 @@ spring:
     hibernate:
       ddl-auto: create-drop
     show-sql: false
+    open-in-view: false
   datasource:
     url: jdbc:h2:mem:account;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=false
     driverClassName: org.h2.Driver
@@ -22,7 +23,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, prometheus, info
+  metrics:
+    export:
+      prometheus:
+        enabled: true
 
 logging:
   level:

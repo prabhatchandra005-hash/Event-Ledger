@@ -6,6 +6,7 @@ spring:
     hibernate:
       ddl-auto: create-drop
     show-sql: false
+    open-in-view: false
   datasource:
     url: jdbc:h2:mem:gateway;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=false
     driverClassName: org.h2.Driver
@@ -28,7 +29,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, prometheus, info
+  metrics:
+    export:
+      prometheus:
+        enabled: true
 
 logging:
   level:
@@ -50,3 +55,11 @@ resilience4j:
       accountService:
         maxAttempts: 3
         waitDuration: 1000
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+  ratelimiter:
+    instances:
+      submitEventRateLimiter:
+        limitForPeriod: 100
+        limitRefreshPeriod: 1s
+        timeoutDuration: 500ms

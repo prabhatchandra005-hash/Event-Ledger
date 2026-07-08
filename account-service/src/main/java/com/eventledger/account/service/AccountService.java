@@ -3,6 +3,7 @@ package com.eventledger.account.service;
 import com.eventledger.account.domain.Transaction;
 import com.eventledger.account.domain.TransactionRepository;
 import com.eventledger.account.domain.TransactionRequest;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -20,15 +21,22 @@ public class AccountService {
     @Autowired
     private TransactionRepository transactionRepository;
 
+    @Autowired
+    private MeterRegistry meterRegistry;
+
+    @org.springframework.transaction.annotation.Transactional
     public void applyTransaction(String accountId, TransactionRequest request, String traceId) {
         if (traceId != null) {
             MDC.put("traceId", traceId);
         }
         
+        String transactionType = request.getType() != null ? request.getType() : "UNKNOWN";
+        
         try {
             Optional<Transaction> existing = transactionRepository.findById(request.getEventId());
             if (existing.isPresent()) {
                 logger.info("Transaction already applied: {}", request.getEventId());
+                meterRegistry.counter("account_transactions_processed_total", "status", "duplicate", "type", transactionType).increment();
                 return;
             }
 
@@ -43,6 +51,13 @@ public class AccountService {
             transactionRepository.save(transaction);
             logger.info("Transaction applied: accountId={}, eventId={}, type={}, amount={}", 
                 accountId, request.getEventId(), request.getType(), request.getAmount());
+            meterRegistry.counter("account_transactions_processed_total", "status", "success", "type", transactionType).increment();
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            logger.info("Transaction already applied (concurrent request): {}", request.getEventId());
+            meterRegistry.counter("account_transactions_processed_total", "status", "duplicate", "type", transactionType).increment();
+        } catch (Exception e) {
+            meterRegistry.counter("account_transactions_processed_total", "status", "error", "type", transactionType).increment();
+            throw e;
         } finally {
             if (traceId != null) {
                 MDC.remove("traceId");

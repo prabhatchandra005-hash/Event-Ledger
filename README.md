@@ -195,19 +195,23 @@ mvn test -Dtest=AccountServiceIntegrationTest
 - Propagated to Account Service via X-Trace-ID header
 - Logged in structured JSON with traceId field
 
-### 6. Resiliency Pattern: Circuit Breaker
+### 6. Resiliency Pattern: Circuit Breaker & Exponential Retry with Jitter
 - Implemented via Resilience4j
 - Detects repeated Account Service failures
 - Opens circuit after 5 consecutive failures
-- Returns 503 Service Unavailable to clients
 - Half-open state tests recovery with one probe request
-- Read queries (`GET /events`, `GET /events/{id}`) continue working during outage
+- Retry logic features exponential backoff (multiplier 2x) to protect downstream services from retry storms during recovery.
 
-### 7. Graceful Degradation
-- **POST /events** → 503 if Account Service unavailable
-- **GET /events/{id}** → Works from local cache
-- **GET /events?account=...** → Works from local cache
-- Balance queries → 503 with clear error message
+### 7. API Gateway Rate Limiting
+- Configured via Resilience4j RateLimiter
+- Protects the service from burst loads or DDoS attacks (limited to 100 requests/sec by default).
+- Gracefully throttles over-limit clients with HTTP 429 Too Many Requests and returns a trace-correlated JSON error response.
+
+### 8. Asynchronous Fallback (Transactional Outbox Pattern)
+- High availability for writes: if the Account Service is offline or the circuit breaker is open, the Gateway continues to accept event submissions by saving them locally as `PENDING` and returning **HTTP 202 Accepted**.
+- An asynchronous background worker scans the local DB every 10 seconds to auto-propagate all `PENDING` events to the Account Service once it recovers, ensuring eventual consistency.
+- Read queries (`GET /events`, `GET /events/{id}`) continue working from local data during downstream outages.
+- Balance queries return HTTP 503 Service Unavailable with a clear error message as they depend on live data.
 
 ### 8. Structured Logging
 All logs include:
@@ -325,14 +329,18 @@ Structured logs can be aggregated into Elasticsearch or CloudWatch for centraliz
 - Wait 30 seconds for half-open recovery attempt
 - Or restart services
 
+## Production Readiness & Telemetry
+
+Both services expose full Spring Boot Actuator capabilities:
+*   **Health Diagnostics:** `/actuator/health` exposes service status and basic database connectivity.
+*   **Prometheus Metrics:** `/actuator/prometheus` provides standardized JVM, thread pool, HTTP traffic, and custom business metrics.
+    *   **Gateway Metrics:** `gateway_events_submitted_total` tracks `success`, `pending`, `duplicate`, `error`, and `rate_limited` submissions.
+    *   **Account Service Metrics:** `account_transactions_processed_total` tracks `success`, `duplicate`, and `error` outcomes.
+
 ## Future Enhancements
 
-- OpenTelemetry Collector + Jaeger integration
-- Prometheus metrics endpoint
-- Exponential backoff with jitter
-- Rate limiting
-- Async fallback queue
-- Contract tests (Pact)
+- OpenTelemetry Collector + Jaeger/Zipkin visualization integrations.
+- Contract tests (Pact) between the two services.
 
 ## License
 

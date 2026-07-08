@@ -16,6 +16,9 @@ public class EventServiceTest {
     @Autowired
     private EventService eventService;
 
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.eventledger.gateway.service.AccountServiceClient accountServiceClient;
+
     @Test
     public void testEventValidation() {
         EventRequest request = new EventRequest();

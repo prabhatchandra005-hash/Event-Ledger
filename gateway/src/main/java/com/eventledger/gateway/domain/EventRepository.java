@@ -9,4 +9,6 @@ import java.util.List;
 public interface EventRepository extends JpaRepository<Event, String> {
     @Query("SELECT e FROM Event e WHERE e.accountId = ?1 ORDER BY e.eventTimestamp ASC")
     List<Event> findByAccountIdOrderByTimestamp(String accountId);
+
+    List<Event> findByPropagationStatus(String propagationStatus);
 }

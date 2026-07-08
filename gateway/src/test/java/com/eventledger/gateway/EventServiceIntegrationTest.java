@@ -4,9 +4,11 @@ import com.eventledger.gateway.domain.Event;
 import com.eventledger.gateway.domain.EventRequest;
 import com.eventledger.gateway.domain.EventRepository;
 import com.eventledger.gateway.service.EventService;
+import com.eventledger.gateway.service.AccountServiceClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
@@ -26,6 +28,9 @@ public class EventServiceIntegrationTest {
     @Autowired
     private EventRepository eventRepository;
 
+    @MockBean
+    private AccountServiceClient accountServiceClient;
+
     @Test
     public void testIdempotentEventSubmission() {
         EventRequest request = new EventRequest();
@@ -38,9 +43,13 @@ public class EventServiceIntegrationTest {
         request.setMetadata(null);
 
         Event event1 = eventService.submitEvent(request, "trace-001");
-        Event event2 = eventService.submitEvent(request, "trace-002");
+        
+        com.eventledger.gateway.exception.DuplicateEventException exception = assertThrows(
+            com.eventledger.gateway.exception.DuplicateEventException.class,
+            () -> eventService.submitEvent(request, "trace-002")
+        );
 
-        assertEquals(event1.getEventId(), event2.getEventId());
+        assertEquals(event1.getEventId(), exception.getOriginalEvent().getEventId());
         assertEquals(1, eventRepository.findByAccountIdOrderByTimestamp("acct-test-001").size());
     }
 

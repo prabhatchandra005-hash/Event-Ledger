@@ -3,16 +3,20 @@ package com.eventledger.gateway.controller;
 import com.eventledger.gateway.domain.Event;
 import com.eventledger.gateway.domain.EventRequest;
 import com.eventledger.gateway.domain.ErrorResponse;
+import com.eventledger.gateway.exception.DuplicateEventException;
+import com.eventledger.gateway.exception.ResourceNotFoundException;
 import com.eventledger.gateway.service.EventService;
+import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
 
 @RestController
 @CrossOrigin(origins = "*")
@@ -22,48 +26,54 @@ public class EventController {
     @Autowired
     private EventService eventService;
 
+    @Autowired
+    private MeterRegistry meterRegistry;
+
     @GetMapping("/health")
     public ResponseEntity<String> health() {
         return ResponseEntity.ok("{\"status\": \"UP\", \"service\": \"gateway\"}");
     }
 
     @PostMapping("/events")
-    public ResponseEntity<?> submitEvent(@RequestBody EventRequest request) {
-        String traceId = UUID.randomUUID().toString();
-        logger.info("Received event submission: traceId={}, eventId={}", traceId, request.getEventId());
-
+    @RateLimiter(name = "submitEventRateLimiter", fallbackMethod = "rateLimiterFallback")
+    public ResponseEntity<Event> submitEvent(@RequestBody EventRequest request) {
+        String traceId = MDC.get("traceId");
+        logger.info("Received event submission: eventId={}", request.getEventId());
+        
+        String eventType = request.getType() != null ? request.getType() : "UNKNOWN";
+        
         try {
             Event event = eventService.submitEvent(request, traceId);
-            
-            if (event.getRecordedAt().toEpochMilli() < System.currentTimeMillis() - 1000) {
-                return ResponseEntity.status(HttpStatus.CONFLICT).body(event);
+            if ("PENDING".equals(event.getPropagationStatus())) {
+                meterRegistry.counter("gateway_events_submitted_total", "status", "pending", "type", eventType).increment();
+                return ResponseEntity.status(HttpStatus.ACCEPTED).body(event);
             }
-            
+            meterRegistry.counter("gateway_events_submitted_total", "status", "success", "type", eventType).increment();
             return ResponseEntity.status(HttpStatus.CREATED).body(event);
-        } catch (IllegalArgumentException e) {
-            logger.warn("Validation error: {}", e.getMessage());
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse("VALIDATION_ERROR", e.getMessage(), 400, UUID.randomUUID().toString()));
-        } catch (RuntimeException e) {
-            if (e.getMessage().contains("unavailable")) {
-                logger.error("Account Service unavailable: {}", e.getMessage());
-                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(new ErrorResponse("SERVICE_UNAVAILABLE", e.getMessage(), 503, UUID.randomUUID().toString()));
-            }
-            logger.error("Error processing event", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(new ErrorResponse("INTERNAL_ERROR", e.getMessage(), 500, UUID.randomUUID().toString()));
+        } catch (DuplicateEventException e) {
+            meterRegistry.counter("gateway_events_submitted_total", "status", "duplicate", "type", eventType).increment();
+            throw e;
+        } catch (Exception e) {
+            meterRegistry.counter("gateway_events_submitted_total", "status", "error", "type", eventType).increment();
+            throw e;
         }
     }
 
+    public ResponseEntity<ErrorResponse> rateLimiterFallback(EventRequest request, RequestNotPermitted ex) {
+        String traceId = MDC.get("traceId");
+        logger.warn("Rate limit exceeded for event submission: eventId={}", request.getEventId());
+        String eventType = request.getType() != null ? request.getType() : "UNKNOWN";
+        meterRegistry.counter("gateway_events_submitted_total", "status", "rate_limited", "type", eventType).increment();
+        ErrorResponse response = new ErrorResponse("TOO_MANY_REQUESTS", "Rate limit exceeded. Please try again later.", 429, traceId != null ? traceId : "N/A");
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(response);
+    }
+
     @GetMapping("/events/{id}")
-    public ResponseEntity<?> getEvent(@PathVariable String id) {
-        Optional<Event> event = eventService.getEvent(id);
-        if (event.isPresent()) {
-            return ResponseEntity.ok(event.get());
-        }
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-            .body(new ErrorResponse("NOT_FOUND", "Event not found", 404, UUID.randomUUID().toString()));
+    public ResponseEntity<Event> getEvent(@PathVariable String id) {
+        logger.info("Fetching event: eventId={}", id);
+        Event event = eventService.getEvent(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Event not found with ID: " + id));
+        return ResponseEntity.ok(event);
     }
 
     @GetMapping("/events")

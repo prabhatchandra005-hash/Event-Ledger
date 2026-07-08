@@ -15,6 +15,7 @@ public class Event {
     private String currency;
     private Instant eventTimestamp;
     private Instant recordedAt;
+    private String propagationStatus; // "PROPAGATED" or "PENDING"
     
     @Column(columnDefinition = "LONGTEXT")
     private String metadata;
@@ -22,7 +23,7 @@ public class Event {
     public Event() {}
 
     public Event(String eventId, String accountId, String type, BigDecimal amount, 
-                 String currency, Instant eventTimestamp, String metadata) {
+                 String currency, Instant eventTimestamp, String metadata, String propagationStatus) {
         this.eventId = eventId;
         this.accountId = accountId;
         this.type = type;
@@ -31,6 +32,12 @@ public class Event {
         this.eventTimestamp = eventTimestamp;
         this.metadata = metadata;
         this.recordedAt = Instant.now();
+        this.propagationStatus = propagationStatus;
+    }
+
+    public Event(String eventId, String accountId, String type, BigDecimal amount, 
+                 String currency, Instant eventTimestamp, String metadata) {
+        this(eventId, accountId, type, amount, currency, eventTimestamp, metadata, "PROPAGATED");
     }
 
     public String getEventId() { return eventId; }
@@ -49,4 +56,6 @@ public class Event {
     public void setRecordedAt(Instant recordedAt) { this.recordedAt = recordedAt; }
     public String getMetadata() { return metadata; }
     public void setMetadata(String metadata) { this.metadata = metadata; }
+    public String getPropagationStatus() { return propagationStatus; }
+    public void setPropagationStatus(String propagationStatus) { this.propagationStatus = propagationStatus; }
 }

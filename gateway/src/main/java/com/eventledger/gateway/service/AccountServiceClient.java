@@ -50,4 +50,14 @@ public class AccountServiceClient {
         logger.error("Circuit breaker activated for account service. Fallback called.", ex);
         throw new RuntimeException("Account Service is unavailable. Please try again later.");
     }
+
+    public void propagateDirect(String accountId, EventRequest request, String traceId) {
+        logger.info("Propagating transaction directly (background retry) for account: {}", accountId);
+        String url = accountServiceUrl + "/accounts/" + accountId + "/transactions";
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Trace-ID", traceId);
+        headers.set("Content-Type", "application/json");
+        HttpEntity<EventRequest> entity = new HttpEntity<>(request, headers);
+        restTemplate.exchange(url, HttpMethod.POST, entity, Void.class);
+    }
 }
